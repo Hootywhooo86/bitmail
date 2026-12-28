@@ -256,8 +256,21 @@
   .row .av,.mhead .av,.sub .av{image-rendering:pixelated;box-shadow:inset 3px 3px 0 rgba(255,255,255,.3),inset -3px -3px 0 rgba(0,0,0,.25)}
   .row .st .em{vertical-align:0}
   @media (max-width:720px){.fab{display:block}}
+  /* Phones: the Android app draws edge to edge, so stay clear of the status and gesture bars. */
+  :root{--sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}
+  .shell{padding-top:var(--sat)}
+  .rows,.reader{padding-bottom:var(--sab)}
+  .side{padding-top:calc(14px + var(--sat));padding-bottom:calc(14px + var(--sab))}
+  .panel{padding-top:var(--sat);padding-bottom:var(--sab)}
+  .sheet{padding-bottom:var(--sab);max-height:calc(94dvh - var(--sat))}
+  .modal{padding-top:calc(16px + var(--sat));padding-bottom:calc(16px + var(--sab))}
+  .toast{bottom:calc(24px + var(--sab));transform:translateX(-50%) translateY(calc(160px + var(--sab)))}
+  .fab{bottom:calc(22px + var(--sab))}
+  .native-only,.is-native .web-only{display:none}.is-native .native-only{display:block}
+  .box details{margin-top:16px}.box summary{cursor:pointer;color:var(--blue);text-align:center;font-size:17px;margin-bottom:10px}
 </style>
 <link rel="stylesheet" href="pixel.css">
+<script src="vendor/capacitor.js"></script>
 <script src="theme.js" data-app="mail" data-accent="blue" data-second="orange" data-third="green" data-mount=".top .tools"></script>
 <script src="art.js" data-scene="sky" data-emoji data-keep=".from,.subj,.snip,.snipc,.rsubj,.mbody,.who,.bubble.me,.sub .n"></script>
 </head>
@@ -325,6 +338,7 @@
 <div class="modal" id="setup">
   <div class="box">
     <h2>CONNECT YOUR GMAIL</h2>
+<div class="web-only">
     <p>bitmail talks straight to Google from your browser. Your mail never goes to a 128bit server. To sign in, it needs a Google OAuth <b>Client ID</b>, a one-time setup:</p>
     <ol>
       <li>Open <code>console.cloud.google.com</code> and create a project.</li>
@@ -335,6 +349,21 @@
       <li>Paste the Client ID below.</li>
     </ol>
     <input type="text" id="clientId" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+</div>
+    <div class="native-only">
+      <p>bitmail talks straight to Google from your phone. Your mail never goes to a 128bit server, and your password stays with Google. Want a look around first? Try the demo inbox.</p>
+      <details id="gSetup"><summary>First time? Turn on Gmail access (free, once)</summary>
+        <ol>
+          <li>Open <code>console.cloud.google.com</code> and create a project.</li>
+          <li>APIs &amp; Services → Library → enable the <b>Gmail API</b>.</li>
+          <li>OAuth consent screen → External → add your own Gmail as a <b>test user</b>.</li>
+          <li>Credentials → Create credentials → OAuth client ID → <b>Android</b>.</li>
+          <li>Package name: <code>com.hootywhooo86.bitmail.app</code></li>
+          <li>SHA-1: <code>05:34:3D:EF:39:93:6B:97:3A:B2:C0:E4:EC:10:CA:66:89:FD:74:EB</code></li>
+          <li>Save, wait a few minutes, then tap SIGN IN here.</li>
+        </ol>
+      </details>
+    </div>
     <div class="btns">
       <button class="pxbtn blue" id="saveClient">SAVE &amp; SIGN IN</button>
       <button class="pxbtn" id="tryDemo">TRY DEMO INBOX</button>
@@ -378,6 +407,10 @@ const AI_MODELS = {
   'claude-haiku-5-5':  { name: 'Claude Haiku 5.5 (cheapest)', inM: 0.1, outM: 0.5 }
 };
 
+// Inside the Android app, Google sign-in and saving files go through the phone (GoogleMail.java).
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const GM = NATIVE ? Capacitor.registerPlugin('GoogleMail') : null;
+document.documentElement.classList.toggle('is-native', NATIVE);
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d){ try { const v = localStorage.getItem('bitmail.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -426,6 +459,7 @@ const Gmail = {
     return true;
   },
   signIn(prompt){
+    if (NATIVE) return this.pending ||= GM.signIn({ interactive: !!prompt }).then(r => { this.token = r.token; this.expires = Date.now() + 50 * 60e3; store.set('signedIn', true); }).finally(() => { this.pending = null; });
     return new Promise((resolve, reject) => {
       if (!this.ensureClient()) return reject(new Error('Google sign-in not ready'));
       this.tokenClient.callback = r => {
@@ -439,10 +473,13 @@ const Gmail = {
     });
   },
   restore(){ try { const [t, e] = JSON.parse(sessionStorage.getItem('bitmail.tok') || '[]'); if (t && e > Date.now()){ this.token = t; this.expires = e; return true; } } catch {} return false; },
-  async req(path, opts = {}){
-    if (!this.token || Date.now() > this.expires) await this.signIn('');
+  async req(path, opts = {}, again){
+    if (!this.token || Date.now() > this.expires){
+      try { await this.signIn(''); } catch (e){ if (NATIVE && e.code === 'NEEDS_SIGN_IN'){ showSetup(); toast('SIGN IN AGAIN TO CONTINUE'); } throw e; }
+    }
+    const used = this.token;
     const r = await fetch(API + path, { ...opts, headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
-    if (r.status === 401){ this.token = null; await this.signIn(''); return this.req(path, opts); }
+    if (r.status === 401 && !again){ if (this.token === used){ this.token = null; if (NATIVE) await GM.clearToken({ token: used }).catch(() => {}); } return this.req(path, opts, true); }
     if (!r.ok){ let m = r.statusText; try { m = (await r.json()).error.message; } catch {} throw new Error(m); }
     return r.status === 204 ? {} : r.json();
   },
@@ -498,7 +535,8 @@ const Gmail = {
   async bulkTrash(ids){ await pool(ids, 8, id => this.req(`messages/${id}/trash`, { method: 'POST' }).catch(() => null)); },
   async attachment(msg, att){ return this.req(`messages/${msg}/attachments/${att}`); },
   signOut(){
-    if (this.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(this.token, () => {});
+    if (NATIVE && this.token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(this.token), { method: 'POST', mode: 'no-cors' }).catch(() => {});
+    else if (this.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(this.token, () => {});
     this.token = null; try { sessionStorage.removeItem('bitmail.tok'); } catch {} store.del('signedIn');
   }
 };
@@ -840,7 +878,9 @@ async function download({ att, msg, name, mime }){
   if (api !== Gmail) return toast('DEMO: NO REAL FILES');
   try {
     const r = await api.attachment(msg, att);
-    const bin = atob(r.data.replace(/-/g, '+').replace(/_/g, '/'));
+    const data = r.data.replace(/-/g, '+').replace(/_/g, '/');
+    if (NATIVE){ await GM.saveFile({ name, mime: mime || 'application/octet-stream', data }); return toast('SAVED TO DOWNLOADS'); }
+    const bin = atob(data);
     const url = URL.createObjectURL(new Blob([Uint8Array.from(bin, c => c.charCodeAt(0))], { type: mime || 'application/octet-stream' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (e){ toast('DOWNLOAD FAILED'); }
@@ -1173,9 +1213,14 @@ async function start(backend){
   subsResult = null; subsSenders = []; chat = [];
   renderMe(); closeReader(); refreshCounts(); load();
 }
-function showSetup(){ $('originHint').textContent = location.origin; $('clientId').value = store.get('clientId', DEFAULT_CLIENT_ID); $('setup').classList.add('open'); }
+function showSetup(){ if (NATIVE) $('saveClient').textContent = 'SIGN IN WITH GOOGLE'; $('originHint').textContent = location.origin; $('clientId').value = store.get('clientId', DEFAULT_CLIENT_ID); $('setup').classList.add('open'); }
 $('tryDemo').onclick = () => start(Demo);
 $('saveClient').onclick = async () => {
+  if (NATIVE){
+    try { await Gmail.signIn('consent'); start(Gmail); }
+    catch (e){ if (e.code === 'NOT_REGISTERED') $('gSetup').open = true; toast(e.code === 'NOT_REGISTERED' ? 'DO THE ONE-TIME SETUP FIRST' : e.message.toUpperCase().slice(0, 70)); }
+    return;
+  }
   const id = $('clientId').value.trim();
   if (!/\.apps\.googleusercontent\.com$/.test(id)) return toast('THAT DOES NOT LOOK LIKE A CLIENT ID');
   if (id !== store.get('clientId')) Gmail.tokenClient = null;
@@ -1186,11 +1231,21 @@ $('saveClient').onclick = async () => {
   closeReader();
   const mode = store.get('mode');
   if (mode === 'demo') return start(Demo);
+  if (NATIVE && mode === 'gmail') return Gmail.signIn('').then(() => start(Gmail), showSetup);
   if (mode === 'gmail' && Gmail.restore()) return start(Gmail);
   if (mode === 'gmail' && store.get('clientId', DEFAULT_CLIENT_ID)){ showSetup(); $('saveClient').textContent = 'SIGN IN AGAIN'; return; }
   showSetup();
 })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Android's back button closes whatever is open; false lets it leave the app.
+window.bitmailBack = () => {
+  const th = document.querySelector('.th-modal.open'); if (th){ th.classList.remove('open'); return true; }
+  if ($('settings').classList.contains('open')){ $('settings').classList.remove('open'); return true; }
+  if ($('sheet').classList.contains('open')){ $('sheetClose').click(); return true; }
+  if (document.querySelector('.panel.open') || $('side').classList.contains('open')){ closeSide(); closePanels(); return true; }
+  if ($('shell').classList.contains('reading')){ closeReader(); return true; }
+  return false;
+};
+if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

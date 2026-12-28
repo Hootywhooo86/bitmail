@@ -1,11 +1,15 @@
 name: Android APK
 
-# Builds the bitmail Android app (a Trusted Web Activity around the live web app) on every
-# push that touches it. Pushes to main also publish the APK to the "android-latest" release.
+# Builds the bitmail Android app on every push that touches it. Pushes to main also
+# publish the APK to the "android-latest" release, linked from the landing page.
 on:
   push:
     paths:
+      - 'app/**'
       - 'android/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.json'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -22,6 +26,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Capacitor
+        run: npm ci
+
+      - name: Copy the web app into the Android project
+        run: npx cap sync android
 
       - name: Build APK
         working-directory: android
@@ -42,5 +57,5 @@ jobs:
         run: |
           gh release view android-latest >/dev/null 2>&1 || gh release create android-latest \
             --title "bitmail for Android" --latest \
-            --notes "Download **bitmail.apk** on your Android phone and open it to install (allow installs from your browser when asked). It opens bitmail in Chrome full-screen, so Google sign-in works. This release is rebuilt automatically from main."
+            --notes "Download **bitmail.apk** on your Android phone and open it to install (allow installs from your browser when asked). This release is rebuilt automatically from main."
           gh release upload android-latest bitmail.apk --clobber

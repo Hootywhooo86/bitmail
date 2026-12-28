@@ -1,6 +1,6 @@
 // Offline shell: cache the app files, network-first so updates land immediately.
-const CACHE = 'bitmail-v5';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './theme.js', './art.js', './pixel.css', './fonts/jersey15-latin.woff2', './fonts/fonts.css', './fonts/pressstart2p-latin.woff2', './fonts/inter-latin.woff2'];
+const CACHE = 'bitmail-v6';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './theme.js', './art.js', './vendor/capacitor.js', './pixel.css', './fonts/jersey15-latin.woff2', './fonts/fonts.css', './fonts/pressstart2p-latin.woff2', './fonts/inter-latin.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
