@@ -75,3 +75,7 @@ No client ID goes in the app. Until v3 the app was a Chrome launcher with the ID
 
 - Landing page: live, links to the app.
 - App: v2 live (`app/index.html`): swipe actions, filters, subscription finder, Claude AI assistant. Needs a Google OAuth Client ID to connect real Gmail (demo inbox works without one) and an Anthropic API key for AI features.
+
+## AI
+
+Settings → AI assistant connects bitmail to OpenRouter (sign in or key), Muse (Meta), ChatGPT, Claude, Gemini, or any service that speaks the OpenAI chat format. Keys stay on the device and each service needs its own permission tick before any email text is sent to it. OpenRouter's sign-in returns through `app/connect.html`, which hands the one-time code back to the website or, via `bitmail://connect`, to the Android app.

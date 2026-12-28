@@ -46,6 +46,36 @@ public class GoogleMail extends Plugin {
     @Override
     public void load() {
         consent = getBridge().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onConsent);
+        link(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        link(intent);
+    }
+
+    /** bitmail://connect links go to the app, kept until it's ready to listen. */
+    private void link(Intent intent) {
+        Uri u = intent == null ? null : intent.getData();
+        if (u == null || !"bitmail".equals(u.getScheme())) return;
+        JSObject o = new JSObject();
+        o.put("url", u.toString());
+        notifyListeners("link", o, true);
+        intent.setData(null);
+    }
+
+    /** Opens a web page in the phone's browser. */
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        Uri u = Uri.parse(call.getString("url", ""));
+        if (!"https".equals(u.getScheme()) && !"http".equals(u.getScheme())) { call.reject("Not a web address"); return; }
+        try {
+            getContext().startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("No browser found");
+        }
     }
 
     /** interactive=false never shows a screen: it only succeeds if access was already granted. */
